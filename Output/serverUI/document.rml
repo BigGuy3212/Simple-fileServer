@@ -1,0 +1,34 @@
+<rml>
+<head>
+    <title>document</title>
+    <link type="text/rcss" href="style.rcss"/>
+</head>
+<body data-model="ServerConfig">
+    <h1>WAS</h1>
+
+    <div id="TopSquare">
+        <div id="TopSquare2">
+            <div id="files">
+                
+            </div>
+        </div>
+    </div>
+    
+    <div id="terminalDiv">
+        <div id="serverinfo">
+            <h1 class="h1">Server Name</h1>
+            <input></input>
+            <h1 class="h1">Port</h1>
+            <input></input>
+            <h1 class="h1">IP version</h1>
+            <input></input>
+        </div>
+
+        <button id="clearConsole">Clear</button>
+        <div id="terminal">
+
+        </div>
+    </div>
+
+</body>
+</rml>

@@ -4,28 +4,32 @@
 
 using namespace kamNet;
 
-int packetsRecived = 0;
-int packetsSent = 0;
+unsigned int packetsRecived = 0;
+unsigned int packetsSent = 0;
 
-bool Server::init(IPEndpoint ip, ServerInfo& info)
+Console console;
+
+bool Server::init(IPEndpoint ip)
 {
 	masterFD.clear();
 	connections.clear();
 
-	Serverinfo = info;
+	if (!windowInit())
+	{
+		return false;
+	}
 
 	if (Network::init())
 	{
-		std::cout << "Winsock API started up succesfully!\n";
-
 		listeningSocket = Socket(ip.GetIpVersion());
 
 		if (listeningSocket.CreateSocket() == KResult::K_Sucess)
 		{
-			std::cout << "Socket created sucessfully!\n";
 			if (listeningSocket.Listen(ip) == KResult::K_Sucess)
 			{
-				std::cout << "Socket succesfully listening on port " << ip.GetPort() << "!\n";
+				std::string ipVersion = (listeningSocket.GetIpVersion()) ? "IPv4" : "Ipv6";
+				console.log("Socket succesfully listening on port " + std::to_string(ip.GetPort()) + "!");
+				console.log("Server IP version: " + ipVersion);
 				WSAPOLLFD listeningSocketFD = {};
 				listeningSocketFD.fd = listeningSocket.GetHandle();
 				listeningSocketFD.events = POLLRDNORM;
@@ -33,22 +37,24 @@ bool Server::init(IPEndpoint ip, ServerInfo& info)
 
 				masterFD.push_back(listeningSocketFD);
 
+				this->GetItems(filesPath.string());
+
 				return true;
 			}
 			else
 			{
-				std::cerr << "New connection Denied\n";
+				console.log("New connection Denied");
 			}
 		}
 		else
 		{
-			std::cerr << "Socket failed to listen on port!\n";
+			console.log("Socket failed to listen on port!");
 		}
 		listeningSocket.CloseSocket();
 	}
 	else
 	{
-			std::cerr << "Failed to create socket!\n";
+			console.log("Failed to create socket!");
 	}
 
 	return false;
@@ -77,7 +83,7 @@ void Server::Frame()
 			{
 				connections.emplace_back(TCPconnection(newSocket, newConnectionEndpoint));
 				TCPconnection& newConnection = connections[connections.size() - 1];
-				std::cout << newConnection.toString() << " - new connection accepted" << std::endl;
+				console.log(newConnection.toString() + " - new connection accepted");
 				WSAPOLLFD newConnectionFD = {};
 				newConnectionFD.fd = newSocket.GetHandle();
 				newConnectionFD.events = POLLRDNORM;
@@ -88,14 +94,14 @@ void Server::Frame()
 				*stringPacket << std::string("Welcome to the server\n");
 
 				std::shared_ptr<Packet> serverInfo = std::make_shared<Packet>(packetType::PT_serverInfo);
-				*serverInfo << std::string(Serverinfo.ip + "," + std::to_string(Serverinfo.port) + "," + Serverinfo.name);
+				*serverInfo << std::string("name");
 
 				newConnection.pm_outgoing.Append(stringPacket);
 				newConnection.pm_outgoing.Append(serverInfo);
 			}
 			else
 			{
-				std::cout << "Failed to accept connection\n";
+				console.log("Failed to accept connection");
 			}
 		}
 
@@ -271,7 +277,7 @@ void Server::Frame()
 void Server::CloseConnection(int connectionIndex, std::string reason)
 {
 	TCPconnection& connection = connections[connectionIndex];
-	std::cout << "[" << reason <<"] - Connection lost: " << connection.toString() << std::endl;
+	console.log("[" + reason + "] - Connection lost: " + connection.toString());
 	masterFD.erase(masterFD.begin() + (connectionIndex + 1));
 	useFD.erase(useFD.begin() + (connectionIndex + 1));
 	connection.Close();
@@ -287,7 +293,7 @@ bool Server::ProcessPacket(std::shared_ptr<Packet> packet)
 	{
 		std::string chatmessage;
 		*packet >> chatmessage;
-		std::cout << "Chat Message: " << chatmessage << std::endl;
+		console.log("Info: " + chatmessage);
 		break;
 	}
 	case packetType::PT_upload:
@@ -295,13 +301,11 @@ bool Server::ProcessPacket(std::shared_ptr<Packet> packet)
 		std::string request;
 		*packet >> request;
 
-		latestFile = filesPath + request;
-
-		std::printf(latestFile.data());
+		latestFile = filesPath.string() + "/" + request;
 
 		file = std::ofstream(latestFile, std::ios::binary | std::ios::ate);
 
-		std::cout << "Uploading file - " << request << std::endl;
+		console.log("Uploading file - " + request);
 
 		break;
 	}
@@ -319,7 +323,11 @@ bool Server::ProcessPacket(std::shared_ptr<Packet> packet)
 
 	case packetType::PT_download:
 	{
-		sendFile("C:/Users/kamil/Downloads/image.jpg", connections[connectionIndex]);
+		std::string path;
+
+		*packet >> path;
+
+		sendFile(filesPath.string() + "/" + path, connections[connectionIndex]);
 
 		break;
 	}
@@ -328,15 +336,59 @@ bool Server::ProcessPacket(std::shared_ptr<Packet> packet)
 	{
 		file.close();
 
-		std::cout << "Recived " << packetsRecived << " packets" << std::endl;
+		console.log("Recived " + std::to_string(packetsRecived) + " packets");
 
 		packetsRecived = 0;
 
 		break;
 	}
+	case packetType::PT_GetFiles:
+	{
+		std::string pathToScan;
+
+		*packet >> pathToScan;
+
+		console.log(filesPath.string() + "/" + pathToScan);
+
+		if (pathToScan != latesDirRead)
+		{
+			if (pathToScan == "./")
+			{
+				dirs.clear();
+				files.clear();
+				GetItems(filesPath.string());
+				latesDirRead = pathToScan;
+			}
+			else
+			{
+				dirs.clear();
+				files.clear();
+				GetItems(filesPath.string() + "/" + pathToScan);
+				latesDirRead = pathToScan;
+			}
+		}
+
+		for (int i = 0; i < dirs.size(); i++)
+		{
+			std::shared_ptr<Packet> dir = std::make_shared<Packet>(packetType::PT_FolderDisplay);
+			*dir << dirs[i];
+
+			connections[connectionIndex].pm_outgoing.Append(dir);
+		}
+
+		for (int i = 0; i < files.size(); i++)
+		{
+			std::shared_ptr<Packet> file = std::make_shared<Packet>(packetType::PT_FileDisplay);
+			*file << files[i];
+
+			connections[connectionIndex].pm_outgoing.Append(file);
+		}
+
+		break;
+	}
 
 	default:
-		std::cout << "Unknown Packet type!" << packet->GetPacketType() << std::endl;
+		console.log("Unknown Packet type!" + packet->GetPacketType());
 		return false;
 	}
 	return true;
@@ -352,10 +404,12 @@ void Server::writeToFile(std::string& data)
 
 void Server::sendFile(std::string path, TCPconnection& connection)
 {
-	std::cout << "sending file\n";
+	console.log("sending file");
+
+	std::filesystem::path filepath{ path };
 
 	std::shared_ptr<Packet> request = std::make_shared<Packet>(packetType::PT_upload);
-	*request << std::string("image3.jpg");
+	*request << std::string(filepath.filename().string());
 
 	connection.pm_outgoing.Append(request);
 
@@ -365,7 +419,7 @@ void Server::sendFile(std::string path, TCPconnection& connection)
 
 	if (!file.is_open())
 	{
-		std::cout << "Could not open file!" << std::endl;
+		console.log("Could not open file!");
 	}
 
 	std::streamsize size = file.tellg();
@@ -409,5 +463,187 @@ void Server::sendFile(std::string path, TCPconnection& connection)
 
 	connection.pm_outgoing.Append(endFile);
 
-	std::cout << "Sent " << packetsSent << " packets" << std::endl;
+	console.log("Sent " + std::to_string(packetsSent) + " packets");
+
+	packetsSent = 0;
+}
+
+bool Server::IsRunning()
+{
+	return isRunning;
+}
+
+bool Server::windowInit()
+{
+	isRunning = true;
+
+	Shell::Initialize();
+
+	Backend::Initialize("Simple fileServer", 1280, 960, false);
+
+	Rml::SetSystemInterface(Backend::GetSystemInterface());
+	Rml::SetRenderInterface(Backend::GetRenderInterface());
+
+	if (!Rml::Initialise())
+	{
+		return false;
+	}
+
+	context = Rml::CreateContext("main", Rml::Vector2i(1280, 960));
+
+	document = context->LoadDocument("serverUI/document.rml");
+
+	Rml::DataModelConstructor constructor = context->CreateDataModel("ServerConfig");
+
+
+
+	document->Show();
+
+	console = Console(document->GetElementById("terminal"), document);
+	console.idenifier = ">>> ";
+
+	loadEventListeners();
+
+	return true;
+}
+
+void Server::windowFrame()
+{
+	isRunning = Backend::ProcessEvents(context, &Shell::ProcessKeyDownShortcuts, true);
+
+	context->Update();
+
+	Backend::BeginFrame();
+	context->Render();
+	Backend::PresentFrame();
+}
+
+void Server::windowShutdown()
+{
+	Rml::Shutdown();
+	Backend::Shutdown();
+}
+
+void Server::loadEventListeners()
+{
+	//Clear console
+	Rml::Element* clearConsole = document->GetElementById("clearConsole");
+
+	EventListener* clearConsoleListener = new EventListener([this]() {
+		console.clear();
+		});
+
+	clearConsole->AddEventListener(Rml::EventId::Click, clearConsoleListener);
+}
+
+Console::Console(Rml::Element* console, Rml::ElementDocument* document)
+{
+	this->console = console;
+	this->document = document;
+}
+
+void Console::log(std::string line)
+{
+	if (amountOfLogs > 11)
+	{
+		console->RemoveChild(document->GetElementById("console"));
+		console->RemoveChild(document->GetElementById("nextLine"));
+		amountOfLogs--;
+	}
+
+	Rml::ElementPtr textObj = document->CreateElement("p");
+	Rml::ElementPtr text = document->CreateTextNode(idenifier + line);
+	textObj->AppendChild(std::move(text));
+	textObj->SetId("console");
+
+	console->AppendChild(std::move(textObj));
+	Rml::ElementPtr nextline = document->CreateElement("br");
+	nextline->SetId("nextLine");
+	console->AppendChild(std::move(nextline));
+
+	amountOfLogs++;
+}
+
+void Console::clear()
+{
+	for (int i = 0; i < amountOfLogs; i++)
+	{
+		console->RemoveChild(document->GetElementById("console"));
+	}
+}
+
+EventListener::EventListener(std::function<void()> func)
+{
+	function = func;
+}
+
+std::filesystem::path Server::OpenFileExplorer(int mode)
+{
+	std::wstring path = L"";
+
+	HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+	if (SUCCEEDED(hr)) {
+		IFileOpenDialog* pFileOpen;
+
+		hr = CoCreateInstance(CLSID_FileOpenDialog, NULL, CLSCTX_ALL, IID_IFileOpenDialog, reinterpret_cast<void**>(&pFileOpen));
+		if (SUCCEEDED(hr)) {
+
+			if (mode == 0)
+			{
+				COMDLG_FILTERSPEC filter[] = { { L"All files", L"*.*" } };
+
+				pFileOpen->SetFileTypes(ARRAYSIZE(filter), filter);
+				pFileOpen->SetFileTypeIndex(1);
+			}
+			else
+			{
+				DWORD options;
+				pFileOpen->GetOptions(&options);
+				pFileOpen->SetOptions(options | FOS_PICKFOLDERS);
+			}
+
+			hr = pFileOpen->Show(NULL);
+
+			if (SUCCEEDED(hr)) {
+				IShellItem* pItem;
+				hr = pFileOpen->GetResult(&pItem);
+				if (SUCCEEDED(hr)) {
+					PWSTR pszFilePath;
+					hr = pItem->GetDisplayName(SIGDN_FILESYSPATH, &pszFilePath);
+
+					if (SUCCEEDED(hr)) {
+						path = pszFilePath;
+						CoTaskMemFree(pszFilePath);
+					}
+					pItem->Release();
+				}
+			}
+			pFileOpen->Release();
+		}
+		CoUninitialize();
+	}
+
+	if (path != L"")
+	{
+		return std::filesystem::path(path);
+	}
+	else
+	{
+		return std::filesystem::path("");
+	}
+}
+
+void Server::GetItems(std::filesystem::path scanDir)
+{
+	for (const auto& folder : std::filesystem::directory_iterator(scanDir))
+	{
+		if (folder.is_directory())
+		{
+			dirs.push_back(folder.path().filename().string());
+		}
+		else if (folder.is_regular_file())
+		{
+			files.push_back(folder.path().filename().string());
+		}
+	}
 }

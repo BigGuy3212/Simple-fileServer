@@ -12,6 +12,8 @@ using namespace kamNet;
 const char* ip_address = "0.0.0.0";
 unsigned short port = 4800;
 
+std::atomic<bool> shouldStop(false);
+
 std::string GetExternalIpAddress()
 {
 	std::string Address = "";
@@ -61,8 +63,9 @@ std::string GetExternalIpAddress()
 	return Address;
 }
 
-
-int main() {
+int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine, int nCmdShow)
+//int main() 
+{
 	
 	Server server;
 
@@ -75,20 +78,25 @@ int main() {
 	if (server.init(IPEndpoint(ip_address, port), info))
 	{
 		std::thread network([&server](void) {
-			while (true)
+			while (!shouldStop.load())
 			{
 				server.Frame();
 			}
 		});
 		
-		while (true)
+		while (server.IsRunning())
 		{
-			
+			server.windowFrame();
 		}
-		
+
+		server.windowShutdown();
+
+		shouldStop.store(true);
+
+		network.join();
 	}
 
 	Network::shutdown();
-	system("pause");
+
 	return 0;
 }

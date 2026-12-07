@@ -11,6 +11,9 @@ namespace kamNet
 		PT_upload,
 		PT_download,
 		PT_fileEnd,
-		PT_serverInfo
+		PT_serverInfo,
+		PT_FileDisplay,
+		PT_FolderDisplay,
+		PT_GetFiles
 	};
 }

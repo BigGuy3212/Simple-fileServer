@@ -8,8 +8,8 @@
 
 using namespace kamNet;
 
-int packetsRecived = 0;
-int packetsSent = 0;
+unsigned int packetsRecived = 0;
+unsigned int packetsSent = 0;
 
 Console console;
 
@@ -35,15 +35,18 @@ bool Client::connect(IPEndpoint ip)
 				masterFD.events = POLLRDNORM;
 				masterFD.revents = 0;
 
+				document->GetElementById("ip")->SetInnerRML("IP - " + this->ip);
+				document->GetElementById("port")->SetInnerRML("Port - " + std::to_string(this->port));
 
-				std::shared_ptr<Packet> helloPacket = std::make_shared<Packet>(packetType::PT_info);
-				*helloPacket << std::string("Hello from client\n");
-
-				connection.pm_outgoing.Append(helloPacket);
+				GetItems("./");
 
 				isConnected = true;
 				return true;
 			}
+		}
+		else
+		{
+			console.log("Failed to connect to server!");
 		}
 		socket.CloseSocket();
 	}
@@ -248,7 +251,9 @@ bool Client::processPacket(std::shared_ptr<Packet> packet)
 		std::string request;
 		*packet >> request;
 
-		file = std::ofstream(latestFile.string() + request, std::ios::binary);
+		console.log(savePath.string() + request);
+
+		file = std::ofstream(savePath.string() + request, std::ios::binary);
 
 		break;
 	}
@@ -274,6 +279,26 @@ bool Client::processPacket(std::shared_ptr<Packet> packet)
 		
 		break;
 	}
+	case packetType::PT_FolderDisplay:
+	{
+		std::string folder;
+
+		*packet >> folder;
+
+		AddItem(0, folder);
+
+		break;
+	}
+	case packetType::PT_FileDisplay:
+	{
+		std::string file;
+
+		*packet >> file;
+
+		AddItem(1, file);
+
+		break;
+	}
 
 	case packetType::PT_serverInfo:
 	{
@@ -281,20 +306,10 @@ bool Client::processPacket(std::shared_ptr<Packet> packet)
 
 		*packet >> info;
 
-		std::stringstream stringStream(info);
+		document->GetElementById("servername")->SetInnerRML(info);
 
-		std::string temp;
-
-		std::vector<std::string> parsedInfo;
-
-		while (std::getline(stringStream, temp, ','))
-		{
-			parsedInfo.push_back(temp);
-		}
-
-		document->GetElementById("servername")->SetInnerRML(parsedInfo[2]);
-		document->GetElementById("ip")->SetInnerRML("IP: " + parsedInfo[0]);
-		document->GetElementById("port")->SetInnerRML("Port: " + parsedInfo[1]);
+		serverPathDisplay = info + "/";
+		document->GetElementById("serverFilePath")->SetInnerRML(serverPathDisplay);
 		
 		break;
 	}
@@ -317,6 +332,8 @@ void Client::CloseConnection(std::string reason)
 	document->GetElementById("servername")->SetInnerRML("Not connected");
 	document->GetElementById("ip")->SetInnerRML("IP: ");
 	document->GetElementById("port")->SetInnerRML("Port: ");
+
+	console.log("Disconnected - " + reason);
 }
 
 #pragma region FileHandling
@@ -349,10 +366,12 @@ void Client::sendFile(std::filesystem::path path)
 	const char* buf = reinterpret_cast<const char*>(bytes.data());
 	unsigned char packet_buf[40];
 	std::string str_buf;
+	int bytesRemaining = 0;
 
 	for(int i = 0;size >= bytesRead; i++)
 	{
 		std::shared_ptr<Packet> packet = std::make_shared<Packet>(packetType::PT_file);
+		bytesRemaining = size - bytesRead;
 
 		for (int j = 0; j < 40; j++)
 		{
@@ -360,8 +379,9 @@ void Client::sendFile(std::filesystem::path path)
 
 			bytesRead++;
 		}
+	
 
-		str_buf.assign(reinterpret_cast<char*>(packet_buf), sizeof(str_buf));
+		str_buf.assign(reinterpret_cast<char*>(packet_buf), (bytesRemaining > 40) ? sizeof(packet_buf) : bytesRemaining);
 		*packet << str_buf;
 
 		Sleep(1);
@@ -411,7 +431,7 @@ bool Client::WindowInit()
 
 	Shell::Initialize();
 
-	Backend::Initialize("Simple-FileServer Client", 1200, 960, true);
+	Backend::Initialize("Simple-FileServer Client", 1280, 960, false);
 
 	Rml::SetSystemInterface(Backend::GetSystemInterface());
 	Rml::SetRenderInterface(Backend::GetRenderInterface());
@@ -421,18 +441,19 @@ bool Client::WindowInit()
 		return false;
 	}
 
-	context = Rml::CreateContext("main", Rml::Vector2i(1200, 960));
+	context = Rml::CreateContext("main", Rml::Vector2i(1280, 960));
 
 	Rml::Debugger::Initialise(context);
 
-	Rml::LoadFontFace("UI/Oswald-Regular.ttf");
+	Rml::LoadFontFace("clientUI/Oswald-Regular.ttf");
+	Rml::LoadFontFace("clientUI/ARIAL.ttf");
 
 	Rml::DataModelConstructor constructor = context->CreateDataModel("IP");
 
 	constructor.Bind("ip", &ip);
 	constructor.Bind("port", &portString);
 
-	document = context->LoadDocument("UI/document.rml");
+	document = context->LoadDocument("clientUI/document.rml");
 	if (!document)
 	{
 		Rml::Shutdown();
@@ -483,7 +504,15 @@ void Client::LoadEventListeners()
 	Rml::Element* button = document->GetElementById("sendbutton");
 
 	EventListener* listener = new EventListener([this]() {
-		sendFile(filepath.string());
+		if (isConnected)
+		{
+			sendFile(filepath.string());
+		}
+		else
+		{
+			console.log("Cannot send file - not connected to a server!");
+		}
+
 		});
 
 	button->AddEventListener(Rml::EventId::Click, listener);
@@ -492,7 +521,7 @@ void Client::LoadEventListeners()
 	Rml::Element* openFile = document->GetElementById("openFileDialog");
 
 	EventListener* openFilelistener = new EventListener([this]() {
-		filepath = this->OpenFileExplorer();
+		filepath = this->OpenFileExplorer(FileExplorerOptions::FEO_AllFiles);
 
 		Rml::Element* path = document->GetElementById("uploadPath");
 		path->SetInnerRML(filepath.filename().string());
@@ -504,8 +533,27 @@ void Client::LoadEventListeners()
 	Rml::Element* connectButton = document->GetElementById("connect");
 
 	EventListener* connectButtonListener = new EventListener([this]() {
-		port = stous(portString);
-		connect(IPEndpoint(ip.data(), port));
+		if (!isConnected)
+		{
+			struct sockaddr_in sa;
+			struct sockaddr_in6 sa6;
+			if (inet_pton(AF_INET, ip.data(), &sa.sin_addr) == 1 || inet_pton(AF_INET6, ip.data(), &sa6.sin6_addr) == 1)
+			{
+				if (portString != "")
+				{
+					port = stous(portString);
+					connect(IPEndpoint(ip.data(), port));
+				}
+				else
+				{
+					console.log("Port is blank!");
+				}
+			}
+			else
+			{
+				console.log("invalid IPv4 or IPv6 address!");
+			}
+		}
 		});
 
 	connectButton->AddEventListener(Rml::EventId::Click, connectButtonListener);
@@ -514,24 +562,14 @@ void Client::LoadEventListeners()
 	Rml::Element* disconnectButton = document->GetElementById("disconnect");
 
 	EventListener* disconnectButtonListener = new EventListener([this]() {
-		CloseConnection("Disconnect");
+		if (isConnected)
+		{
+			CloseConnection("Disconnect");
+		}
+
 		});
 
 	disconnectButton->AddEventListener(Rml::EventId::Click, disconnectButtonListener);
-
-	//reconnect button
-	Rml::Element* reconnectButton = document->GetElementById("reconnect");
-
-	EventListener* reconnectButtonListener = new EventListener([this]() {
-		port = stous(portString);
-
-		if (!IsConnected())
-		{
-			connect(IPEndpoint(ip.data(), port));
-		}
-		});
-
-	reconnectButton->AddEventListener(Rml::EventId::Click, reconnectButtonListener);
 
 	//Clear console
 	Rml::Element* clearConsole = document->GetElementById("clearConsole");
@@ -546,20 +584,111 @@ void Client::LoadEventListeners()
 	Rml::Element* download = document->GetElementById("downloadButton");
 
 	EventListener* downloadListener = new EventListener([this]() {
-		downloadFile("");
+		if (isConnected)
+		{
+			if (downloadpath != "")
+			{
+				downloadFile(serverPath + "/" + downloadpath);
+			}
+			else
+			{
+				console.log("no download path specified!");
+			}
+		}
+
 		});
+
+	download->AddEventListener(Rml::EventId::Click, downloadListener);
 
 	//DownloadPath
 	Rml::Element* downloadPath = document->GetElementById("openDownloadFileDialog");
 
 	EventListener* downloadPathListener = new EventListener([this]() {
-		latestFile = OpenFileExplorer();
+		savePath = OpenFileExplorer(FileExplorerOptions::FEO_Folder);
+
+		document->GetElementById("savePath")->SetInnerRML(savePath.string());
 		});
 
 	downloadPath->AddEventListener(Rml::EventId::Click, downloadPathListener);
+
+	//select
+	Rml::Element* FileDisplay = document->GetElementById("files");
+	Rml::ElementPtr FileSelector = document->CreateElement("select");
+	FileSelector->SetId("fileexplorer");
+
+	FileDisplay->AppendChild(std::move(FileSelector));
+
+	Rml::ElementFormControlSelect* select = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(document->GetElementById("fileexplorer"));
+
+	Rml::ElementPtr NoneOption = document->CreateElement("option");
+	NoneOption->SetAttribute("value", "-1");
+	NoneOption->AppendChild(std::move(document->CreateTextNode("Choose")));
+
+	select->AppendChild(std::move(NoneOption));
+
+	EventListener* selectListener = new EventListener([this]() {
+		Rml::ElementFormControlSelect* select = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(document->GetElementById("fileexplorer"));
+		if (select->GetValue() != "-1")
+		{
+			if (select->GetValue() == "1")
+			{
+				const Rml::Variant* attr = select->GetOption(select->GetSelection())->GetAttribute("data-filename");
+				Rml::String attribute = attr->Get<Rml::String>();
+				downloadpath = attribute;
+
+				document->GetElementById("downloadPath")->SetInnerRML(downloadpath);
+			}
+			else if (select->GetValue() == "0")
+			{
+				const Rml::Variant* folderNameAttribute = select->GetOption(select->GetSelection())->GetAttribute("data-filename");
+				Rml::String folderName = folderNameAttribute->Get<Rml::String>();
+				latestFolder = folderName;
+				(serverPath != "") ? serverPath += "/" + folderName : serverPath = folderName;
+				serverPathDisplay += folderName + "/";
+				document->GetElementById("serverFilePath")->SetInnerRML(serverPathDisplay);
+				GetItems(serverPath);
+			}
+		}
+		});
+
+	select->AddEventListener(Rml::EventId::Change, selectListener);
+
+	Rml::Element* pathBack = document->GetElementById("pathBack");
+
+	EventListener* pathBackListener = new EventListener([this]() {
+		if (serverPath != "")
+		{
+			unsigned int sizeToRemove = 0;
+			for (int i = serverPath.size(); i > 0; i--)
+			{
+				if (serverPath[i] == '/')
+				{
+					break;
+				}
+				else
+				{
+					sizeToRemove++;
+				}
+			}
+			serverPath = serverPath.erase(serverPath.size() - sizeToRemove, serverPath.size());
+			serverPathDisplay = serverPathDisplay.erase(serverPathDisplay.size() - sizeToRemove - 1, serverPathDisplay.size());
+			document->GetElementById("serverFilePath")->SetInnerRML(serverPathDisplay);
+
+			if (serverPath == "")
+			{
+				GetItems("./");
+			}
+			else
+			{
+				GetItems(serverPath);
+			}
+		}
+		});
+
+	pathBack->AddEventListener(Rml::EventId::Click, pathBackListener);
 }
 
-std::filesystem::path Client::OpenFileExplorer()
+std::filesystem::path Client::OpenFileExplorer(FileExplorerOptions mode)
 {
 	std::wstring path = L"";
 
@@ -569,7 +698,23 @@ std::filesystem::path Client::OpenFileExplorer()
 
 		hr = CoCreateInstance(CLSID_FileOpenDialog, NULL, CLSCTX_ALL, IID_IFileOpenDialog, reinterpret_cast<void**>(&pFileOpen));
 		if (SUCCEEDED(hr)) {
+
+			if (mode == FileExplorerOptions::FEO_AllFiles)
+			{
+				COMDLG_FILTERSPEC filter[] = { { L"All files", L"*.*" } };
+
+				pFileOpen->SetFileTypes(ARRAYSIZE(filter), filter);
+				pFileOpen->SetFileTypeIndex(1);
+			}
+			else if(mode == FileExplorerOptions::FEO_Folder)
+			{
+				DWORD options;
+				pFileOpen->GetOptions(&options);
+				pFileOpen->SetOptions(options | FOS_PICKFOLDERS);
+			}
+
 			hr = pFileOpen->Show(NULL);
+
 
 			if (SUCCEEDED(hr)) {
 				IShellItem* pItem;
@@ -592,7 +737,14 @@ std::filesystem::path Client::OpenFileExplorer()
 
 	if (path != L"")
 	{
-		return std::filesystem::path(path);
+		if (mode == FileExplorerOptions::FEO_Folder)
+		{
+			return std::filesystem::path(path + L'/');
+		}
+		else
+		{
+			return std::filesystem::path(path);
+		}
 	}
 	else
 	{
@@ -627,7 +779,7 @@ Console::Console(Rml::Element* console, Rml::ElementDocument* document)
 
 void Console::log(std::string line)
 {
-	if (amountOfLogs > 11)
+	if (amountOfLogs > 10)
 	{
 		console->RemoveChild(document->GetElementById("console"));
 		console->RemoveChild(document->GetElementById("nextLine"));
@@ -644,7 +796,6 @@ void Console::log(std::string line)
 	nextline->SetId("nextLine");
 	console->AppendChild(std::move(nextline));
 
-	consoleLine.push_back(line);
 	amountOfLogs++;
 }
 
@@ -654,5 +805,39 @@ void Console::clear()
 	{		
 		console->RemoveChild(document->GetElementById("console"));
 	}
+	
+	amountOfLogs = 0;
 }
 #pragma endregion Console
+
+void Client::AddItem(int type, std::string name)
+{
+	Rml::ElementFormControlSelect* select = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(document->GetElementById("fileexplorer"));
+	
+	Rml::ElementPtr option = document->CreateElement("option");
+	option->SetId("options");
+	option->SetAttribute("value", std::to_string(type));
+	option->SetAttribute("data-filename", name);
+	option->AppendChild(std::move(document->CreateTextNode((type == 0) ? "Folder: " + name : "File: " + name)));
+
+	select->AppendChild(std::move(option));
+}
+
+void Client::GetItems(std::string ServerPath)
+{
+	Rml::ElementFormControlSelect* select =	rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(document->GetElementById("fileexplorer"));
+
+	select->SetSelection(0);
+
+	for (int i = 1; i < select->GetNumOptions(); i++)
+	{
+		select->Remove(i);
+	}
+
+	select->Remove(1);
+
+	std::shared_ptr<Packet> getitems = std::make_shared<Packet>(packetType::PT_GetFiles);
+	*getitems << std::string(ServerPath);
+
+	connection.pm_outgoing.Append(getitems);
+}

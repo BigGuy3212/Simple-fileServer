@@ -1,0 +1,44 @@
+<rml>
+<head>
+    <title>document</title>
+    <link type="text/rcss" href="style.rcss"/>
+</head>
+<body data-model="IP">
+    <h1>WAS</h1>
+
+    <div id="TopSquare">
+        <div id="TopSquare2">
+            <div style="display: flex; flex-direction: column; flex: 1;">
+                <div id="currentPathDiv" style="border: 2px black;">
+                    <p id="currentPath"></p>
+                </div>
+
+                <button id="openfileexplorer"></button>
+            </div>
+
+            <div id="files">
+                <select id="fileDisplay">
+                    <option>1</option>
+                    <option>2</option>
+                    <option>3</option>
+                </select>
+            </div>
+        </div>
+    </div>
+    
+    <div id="terminalDiv">
+        <div id="serverinfo">
+            <p id="servername" class="serverinfotext">Not connected</p>
+            <p id="ip" class="serverinfotext">IP: -</p>
+            <p id="port" class="serverinfotext">Port: -</p>
+
+        </div>
+
+        <button id="clearConsole">Clear</button>
+        <div id="terminal">
+
+        </div>
+    </div>
+
+</body>
+</rml>

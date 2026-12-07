@@ -19,13 +19,18 @@
 #include<shobjidl.h>
 #include<filesystem>
 #include<commdlg.h>
-#include<vector>
 
 #ifndef RMLUI_BACKEND_SDL_GPU_DEBUG
 #define RMLUI_BACKEND_SDL_GPU_DEBUG false
 #endif
 
 using namespace kamNet;
+
+enum class FileExplorerOptions
+{
+	FEO_AllFiles,
+	FEO_Folder
+};
 
 class Client
 {
@@ -40,31 +45,34 @@ public:
 	void WindowFrame();
 	bool IsRunning();
 	void shutdown();
-	
 private:
 	void writeToFile(std::string& data);
 	void LoadEventListeners();
 	unsigned short stous(std::string string);
 	bool isConnected = false;
 	bool runing = false;
+	void AddItem(int type, std::string name);
+	void GetItems(std::string ServerPath);
 	Socket socket;
 	WSAPOLLFD masterFD;
 	WSAPOLLFD useFD;
-	std::filesystem::path latestFile;
 	std::string buf;
 	std::ofstream file;
-	
+	std::filesystem::path savePath;
 protected:
 	TCPconnection connection;
 	void CloseConnection(std::string reason);
 	Rml::Context* context = nullptr;
 	Rml::ElementDocument* document;
 	std::filesystem::path filepath;
-	std::filesystem::path OpenFileExplorer();
+	std::string downloadpath;
+	std::filesystem::path OpenFileExplorer(FileExplorerOptions mode);
 	std::string ip;
 	std::string portString;
 	unsigned short port = 0;
-	
+	std::string serverPath;
+	std::string serverPathDisplay{ "/" };
+	std::string latestFolder;
 };
 
 class EventListener : public Rml::EventListener
@@ -74,10 +82,7 @@ public:
 
 	void ProcessEvent(Rml::Event& event) override
 	{
-		if (event.GetId() == Rml::EventId::Click)
-		{
-			function();
-		}
+		function();
 	}
 
 	std::function<void()> function;
@@ -92,7 +97,6 @@ public:
 	void clear();
 	std::string idenifier{""};
 private:
-	std::vector<std::string> consoleLine;
 	Rml::Element* console;
 	Rml::ElementDocument* document;
 	int amountOfLogs = 0;
