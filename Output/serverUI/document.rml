@@ -4,28 +4,77 @@
     <link type="text/rcss" href="style.rcss"/>
 </head>
 <body data-model="ServerConfig">
-    <h1>WAS</h1>
+    <h1 style="color: #000000; margin-left: 10px; font-size: 30px;">Server</h1>
 
     <div id="TopSquare">
         <div id="TopSquare2">
             <div id="files">
-                
+                <h1 class="h1" id="nameDisplay">-</h1>
+                <br></br>
+                <p id="portDisplay" class="info">Port: -</p>
+                <br></br>
+                <p id="ipversionDisplay" class="info">IP version: -</p>
+                <br></br>
+                <p id="connectDisplay" class="info">Who can connect: -</p>
+                <br></br>
+                <p id="localIpDisplay" class="info">Local IP: -</p>
+                <br></br>
+                <p id="externalIpDisplay" class="info">External IP: -</p>
+                <br></br>
+                <p id="usersConnected" class="info">Users connected: -</p>
+                <br></br>
+                <p id="path" class="info">Path: -</p>
+                <br></br>
+                <p id="upTime" class="info">Uptime: -</p>
             </div>
         </div>
     </div>
     
     <div id="terminalDiv">
-        <div id="serverinfo">
-            <h1 class="h1">Server Name</h1>
-            <input></input>
-            <h1 class="h1">Port</h1>
-            <input></input>
-            <h1 class="h1">IP version</h1>
-            <input></input>
+        <div>
+            <h1 style="color: #000000; font-size: 30px; margin-left: 10px;">Configuration</h1>
+            <div id="serverinfo">
+                <h1>Server Name</h1>
+                <input type="text" id="serverName" data-value="ServerName"></input>
+                <h1>Port</h1>
+                <input type="text" id="port" data-value="ServerPort"></input>
+                <h1>IP version</h1>
+                <div>
+                    <input type="radio" id="choiceV4" name="ipversion" data-checked="IPv4"></input>
+                    <p style="color: black; margin-bottom: 5px; margin-left: 5px;">IPv4</p>
+                </div>
+                <div>
+                    <input type="radio" id="choiceV6" name="ipversion" data-checked="IPv6"></input>
+                    <p style="color: black; margin-bottom: 5px; margin-left: 5px;">IPv6</p>
+                </div>
+
+                <h1>Who can connect</h1>
+                <select id="connect">
+                    <option value="0">All</option>
+                    <option value="1">Specific IP address</option>
+                </select>
+
+                <div style="display: flex; flex-direction: column;">
+                    <p id="choosePath" style="color: black; overflow: hidden;">Path:</p>
+                    <button id="openPath" style="max-width: 10px; max-height: 10px; color: #000000;">...</button>
+                </div>
+
+                <button id="networkStart" style="margin-top: 25px; margin-bottom: 10px;">Start</button>
+                <button id="networkStop" style="margin-bottom: 10px;">Stop</button>
+
+                <h1 id="SpecificIPtext" class="notActive">IP</h1>
+                <input type="text" id="SpecificIP" data-value="specIP" class="notActive"></input>
+            </div>
         </div>
 
-        <button id="clearConsole">Clear</button>
-        <div id="terminal">
+        <div style="display: flex; flex-direction: column;">
+            <div style="margin-bottom: 5px;">
+                <button id="clearConsole">Clear</button>
+                <h2 style="color: #000000; font-size: 30px; margin-left: 200px;">Log</h2>
+            </div>
+            <div id="terminal">
+            
+            </div>
 
         </div>
     </div>

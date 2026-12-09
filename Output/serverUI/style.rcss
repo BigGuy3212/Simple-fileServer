@@ -121,6 +121,7 @@ input {
     min-width: 700px;
     min-height: 300px;
     border: 2px black;
+    padding: 10px;
 }
 
 .sendButtons {
@@ -134,9 +135,49 @@ input {
 }
 
 select {
-    background-color: #000000;
+    background-color: #a8a5a5;
+    border: 2px black;
+    color: #000000;
 }
 
 option {
-    background-color: #000000;
+    background-color: #a8a5a5;
+    color: #000000;
+    border: 1px black;
+}
+
+input.radio {
+    display: inline-block;
+    width: 12dp;
+    height: 12dp;
+    border: 1dp #666;
+    border-radius: 6dp; /* Makes it circular */
+    background-color: #fff;
+}
+
+input.radio:hover {
+    background-color: #14b3e4;
+}
+
+input.radio:checked {
+    background-color: #18cdda;
+}
+
+.h1 {
+    color: #000000;
+    font-size: 30px;
+}
+
+
+.active {
+    display: block;
+}
+
+.notActive {
+    display: none;
+}
+
+.info {
+    color: #5a5656;
+    font-size: 15px;
 }

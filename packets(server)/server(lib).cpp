@@ -2,6 +2,12 @@
 #include<iostream>
 #include<kamNet/kamNet.h>
 
+#pragma comment(lib, "iphlpapi.lib")
+#pragma comment(lib, "ws2_32.lib")
+
+#undef min
+#undef max
+
 using namespace kamNet;
 
 unsigned int packetsRecived = 0;
@@ -9,53 +15,60 @@ unsigned int packetsSent = 0;
 
 Console console;
 
-bool Server::init(IPEndpoint ip)
+bool Server::init(IPEndpoint ip, int mode)
 {
 	masterFD.clear();
 	connections.clear();
+	listeningSocket = Socket(ip.GetIpVersion());
 
-	if (!windowInit())
+	if (listeningSocket.CreateSocket() == KResult::K_Sucess)
 	{
-		return false;
-	}
-
-	if (Network::init())
-	{
-		listeningSocket = Socket(ip.GetIpVersion());
-
-		if (listeningSocket.CreateSocket() == KResult::K_Sucess)
+		if (listeningSocket.Listen(ip) == KResult::K_Sucess)
 		{
-			if (listeningSocket.Listen(ip) == KResult::K_Sucess)
+			console.log("Socket succesfully listening on port " + std::to_string(ip.GetPort()) + "!");
+
+			document->GetElementById("portDisplay")->SetInnerRML("Port: " + listeningPort);
+			document->GetElementById("ipversionDisplay")->SetInnerRML((listeningSocket.GetIpVersion() == IPVersion::IPv4) ? "IP version: IPv4" : "IP version: IPv6");
+			if (mode == 0)
 			{
-				std::string ipVersion = (listeningSocket.GetIpVersion()) ? "IPv4" : "Ipv6";
-				console.log("Socket succesfully listening on port " + std::to_string(ip.GetPort()) + "!");
-				console.log("Server IP version: " + ipVersion);
-				WSAPOLLFD listeningSocketFD = {};
-				listeningSocketFD.fd = listeningSocket.GetHandle();
-				listeningSocketFD.events = POLLRDNORM;
-				listeningSocketFD.revents = 0;
-
-				masterFD.push_back(listeningSocketFD);
-
-				this->GetItems(filesPath.string());
-
-				return true;
+				document->GetElementById("connectDisplay")->SetInnerRML("Who can connect: All");
+			}
+			else if (mode == 1)
+			{
+				document->GetElementById("connectDisplay")->SetInnerRML("Who can connect: Local Only");
 			}
 			else
 			{
-				console.log("New connection Denied");
+				document->GetElementById("connectDisplay")->SetInnerRML("Who can connect: Specific addres(" + ip.GetIpString() + ")");
 			}
+			document->GetElementById("localIpDisplay")->SetInnerRML("Local IP: " + GetLocalIP());
+			document->GetElementById("externalIpDisplay")->SetInnerRML("External IP: " + GetExternalIP());
+			document->GetElementById("usersConnected")->SetInnerRML("Users connected: 0");
+			document->GetElementById("path")->SetInnerRML("Path: " + filesPath.string());
+
+			isClockRunning = true;
+
+			WSAPOLLFD listeningSocketFD{};
+			listeningSocketFD.fd = listeningSocket.GetHandle();
+			listeningSocketFD.events = POLLRDNORM;
+			listeningSocketFD.revents = 0;
+
+			masterFD.push_back(listeningSocketFD);
+
+			this->GetItems(filesPath.string());
+
+			return true;
 		}
 		else
 		{
-			console.log("Socket failed to listen on port!");
+			console.log("New connection Denied");
 		}
-		listeningSocket.CloseSocket();
 	}
 	else
 	{
-			console.log("Failed to create socket!");
+		console.log("Socket failed to listen on port!");
 	}
+	listeningSocket.CloseSocket();
 
 	return false;
 }
@@ -90,14 +103,18 @@ void Server::Frame()
 				newConnectionFD.revents = 0;
 				masterFD.push_back(newConnectionFD);
 
+				amountOfConnections++;
+
 				std::shared_ptr<Packet> stringPacket = std::make_shared<Packet>(packetType::PT_info);
 				*stringPacket << std::string("Welcome to the server\n");
 
 				std::shared_ptr<Packet> serverInfo = std::make_shared<Packet>(packetType::PT_serverInfo);
-				*serverInfo << std::string("name");
+				*serverInfo << serverName;
 
 				newConnection.pm_outgoing.Append(stringPacket);
 				newConnection.pm_outgoing.Append(serverInfo);
+
+				document->GetElementById("usersConnected")->SetInnerRML("Users connected: " + std::to_string(amountOfConnections));
 			}
 			else
 			{
@@ -139,14 +156,14 @@ void Server::Frame()
 
 				if (connection.pm_incoming.currentTask == PacketManagerTask::ProcessPacketSize)
 				{
-					bytesRecived = recv(useFD[i].fd, (char*) & connection.pm_incoming.currentPacketSize + connection.pm_incoming.currentPacketExtractionOffset, sizeof(uint16_t) - connection.pm_incoming.currentPacketExtractionOffset, 0);
+					bytesRecived = recv(useFD[i].fd, (char*)&connection.pm_incoming.currentPacketSize + connection.pm_incoming.currentPacketExtractionOffset, sizeof(uint16_t) - connection.pm_incoming.currentPacketExtractionOffset, 0);
 				}
 				else
 				{
 					bytesRecived = recv(useFD[i].fd, (char*)&connection.buffer + connection.pm_incoming.currentPacketExtractionOffset, connection.pm_incoming.currentPacketSize - connection.pm_incoming.currentPacketExtractionOffset, 0);
 				}
 
-				
+
 
 				if (bytesRecived == 0)
 				{
@@ -232,7 +249,7 @@ void Server::Frame()
 					{
 						char* pBuffer = &pm.Retrive()->buf[0];
 
-						int bytesSent = send(useFD[i].fd, (char*)(pBuffer) + pm.currentPacketExtractionOffset, pm.currentPacketSize - pm.currentPacketExtractionOffset, 0);
+						int bytesSent = send(useFD[i].fd, (char*)(pBuffer)+pm.currentPacketExtractionOffset, pm.currentPacketSize - pm.currentPacketExtractionOffset, 0);
 						if (bytesSent > 0)
 						{
 							pm.currentPacketExtractionOffset += bytesSent;
@@ -283,6 +300,8 @@ void Server::CloseConnection(int connectionIndex, std::string reason)
 	connection.Close();
 
 	connections.erase(connections.begin() + connectionIndex);
+	amountOfConnections--;
+	document->GetElementById("usersConnected")->SetInnerRML("Users connected: " + std::to_string(amountOfConnections));
 }
 
 bool Server::ProcessPacket(std::shared_ptr<Packet> packet)
@@ -347,8 +366,6 @@ bool Server::ProcessPacket(std::shared_ptr<Packet> packet)
 		std::string pathToScan;
 
 		*packet >> pathToScan;
-
-		console.log(filesPath.string() + "/" + pathToScan);
 
 		if (pathToScan != latesDirRead)
 		{
@@ -490,12 +507,14 @@ bool Server::windowInit()
 	}
 
 	context = Rml::CreateContext("main", Rml::Vector2i(1280, 960));
-
-	document = context->LoadDocument("serverUI/document.rml");
-
+	
 	Rml::DataModelConstructor constructor = context->CreateDataModel("ServerConfig");
-
-
+	
+	constructor.Bind("ServerName", &serverName);
+	constructor.Bind("ServerPort", &listeningPort);
+	constructor.Bind("specIP", &specificIP);
+	
+	document = context->LoadDocument(/*"serverUI/document.rml"*/ "../Output/serverUI/document.rml");
 
 	document->Show();
 
@@ -534,6 +553,163 @@ void Server::loadEventListeners()
 		});
 
 	clearConsole->AddEventListener(Rml::EventId::Click, clearConsoleListener);
+
+	Rml::Element* startServer = document->GetElementById("networkStart");
+
+	EventListener* startServerListener = new EventListener([this]() {
+		if (!isNetworkRunning)
+		{
+			Rml::ElementFormControlInput* IpVer = rmlui_dynamic_cast<Rml::ElementFormControlInput*>(document->GetElementById("choiceV4"));
+			Rml::ElementFormControlInput* IpVer6 = rmlui_dynamic_cast<Rml::ElementFormControlInput*>(document->GetElementById("choiceV6"));
+
+			if (IpVer->HasAttribute("checked"))
+			{
+				Rml::ElementFormControlSelect* whoCanConnect = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(document->GetElementById("connect"));
+
+				if (whoCanConnect->GetValue() == "0")
+				{
+					if (isValidPort(listeningPort))
+					{
+						isNetworkRunning = init(IPEndpoint("0.0.0.0", stous(listeningPort)), 0);
+						document->GetElementById("nameDisplay")->SetInnerRML(serverName);
+					}
+					else
+					{
+						console.log("Invalid Port!");
+					}
+				}
+				else
+				{
+					if (isValidPort(listeningPort))
+					{
+						struct sockaddr_in sa;
+
+						if (inet_pton(AF_INET, specificIP.data(), &sa.sin_addr) == 1)
+						{
+							isNetworkRunning = init(IPEndpoint(specificIP.data(), stous(listeningPort)), 2);
+							document->GetElementById("nameDisplay")->SetInnerRML(serverName);
+						}
+						else
+						{
+							console.log("Invalid ip address!");
+						}
+					}
+					else
+					{
+						console.log("Invalid Port!");
+					}
+				}
+			}
+			else if(IpVer6->HasAttribute("checked"))
+			{
+				Rml::ElementFormControlSelect* whoCanConnect = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(document->GetElementById("connect"));
+				if (whoCanConnect->GetValue() == "0")
+				{
+					if (isValidPort(listeningPort))
+					{
+						isNetworkRunning = init(IPEndpoint("::", stous(listeningPort)), 0);
+						document->GetElementById("nameDisplay")->SetInnerRML(serverName);
+					}
+					else
+					{
+						console.log("Invalid Port!");
+					}
+				}
+				else
+				{
+					if (isValidPort(listeningPort))
+					{
+						struct sockaddr_in6 sa6;
+
+						if (inet_pton(AF_INET6, specificIP.data(), &sa6.sin6_addr) == 1)
+						{
+							isNetworkRunning = init(IPEndpoint(specificIP.data(), stous(listeningPort)), 2);
+						}
+						else
+						{
+							console.log("Invalid IPv6 address!");
+						}
+					}
+					else
+					{
+						console.log("Invalid Port!");
+					}
+				}
+			}
+			else
+			{
+				console.log("No IP version selected!");
+			}
+		}
+		});
+
+	startServer->AddEventListener(Rml::EventId::Click, startServerListener);
+
+	Rml::Element* stopButton = document->GetElementById("networkStop");
+
+	EventListener* stopButtonListener = new EventListener([this]() {
+		if (isNetworkRunning)
+		{
+			listeningSocket.CloseSocket();
+			isNetworkRunning = false;
+			StopCounter();
+
+			document->GetElementById("nameDisplay")->SetInnerRML("-");
+			document->GetElementById("portDisplay")->SetInnerRML("Port: -");
+			document->GetElementById("ipversionDisplay")->SetInnerRML("IP version: -");
+			document->GetElementById("connectDisplay")->SetInnerRML("Who can connect: -");
+			document->GetElementById("localIpDisplay")->SetInnerRML("Local IP: -");
+			document->GetElementById("externalIpDisplay")->SetInnerRML("External IP: -");
+			document->GetElementById("usersConnected")->SetInnerRML("Users connected: -");
+			document->GetElementById("path")->SetInnerRML("Path: -");
+
+			isClockRunning = false;
+			uptimeSec = 0;
+			
+			document->GetElementById("upTime")->SetInnerRML("Uptime: -");
+			console.log("server stopped");
+		}
+		});
+	
+	stopButton->AddEventListener(Rml::EventId::Click, stopButtonListener);
+
+	Rml::Element* select = document->GetElementById("connect");
+
+	EventListener* connectListener = new EventListener([this]() {
+		Rml::ElementFormControlSelect* select = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(document->GetElementById("connect"));
+
+		Rml::Element* input = document->GetElementById("SpecificIP");
+		Rml::Element* inputtext = document->GetElementById("SpecificIPtext");
+
+		if (select->GetValue() == "1")
+		{
+			input->SetClass("notActive", false);
+			input->SetClass("active", true);
+			
+			inputtext->SetClass("notActive", false);
+			inputtext->SetClass("active", true);
+		}
+		else
+		{
+			input->SetClass("notActive", true);
+			input->SetClass("active", false);
+
+			inputtext->SetClass("notActive", true);
+			inputtext->SetClass("active", false);
+		}
+		});
+
+	select->AddEventListener(Rml::EventId::Change, connectListener);
+
+	Rml::Element* openPath = document->GetElementById("openPath");
+
+	EventListener* openPathListener = new EventListener([this]() {
+		filesPath = OpenFileExplorer(1);
+
+		document->GetElementById("choosePath")->SetInnerRML("Path: " + filesPath.string());
+		});
+
+	openPath->AddEventListener(Rml::EventId::Click, openPathListener);
 }
 
 Console::Console(Rml::Element* console, Rml::ElementDocument* document)
@@ -646,4 +822,153 @@ void Server::GetItems(std::filesystem::path scanDir)
 			files.push_back(folder.path().filename().string());
 		}
 	}
+}
+
+unsigned short Server::stous(std::string string)
+{
+	int number = std::stoi(string);
+
+	if (number < std::numeric_limits<unsigned short>::min() || number > std::numeric_limits<unsigned short>::max())
+	{
+		throw std::out_of_range("Value out of range for SHORT!");
+	}
+
+	if (number < 0)
+	{
+		throw std::out_of_range("Value too small for unsigned short!");
+	}
+
+	return static_cast<unsigned short>(number);
+}
+
+std::string Server::GetExternalIP()
+{
+	std::string Address = "";
+
+	HINTERNET hInternett = InternetOpenA("IPFecher", INTERNET_OPEN_TYPE_DIRECT, NULL, NULL, 0);
+	if (!hInternett)
+		return "OpenInternett failed";
+
+	HINTERNET hUrl = InternetOpenUrlA(hInternett, "https://api.ipify.org", NULL, 0, INTERNET_FLAG_RELOAD, 0);
+	if (!hUrl) {
+		InternetCloseHandle(hInternett);
+		return "Error: InternetOpenUrl failed.";
+	}
+
+	char buf[17];
+	DWORD bytesRead = 0;
+
+	if (InternetReadFile(hUrl, buf, sizeof(buf) - 1, &bytesRead))
+	{
+		if (bytesRead > 0)
+		{
+			buf[bytesRead] = '\0';
+
+			Address.resize(16);
+
+			for (int i = 0; i < 16; i++)
+			{
+				if (buf[i] != '\0')
+				{
+					Address[i] = buf[i];
+				}
+				else
+				{
+					break;
+				}
+			}
+		}
+	}
+	else
+	{
+		return "InternetReadFile failed";
+	}
+
+	InternetCloseHandle(hUrl);
+	InternetCloseHandle(hInternett);
+
+	return Address;
+}
+
+std::string Server::GetLocalIP()
+{
+	char ac[80];
+	gethostname(ac, sizeof(ac));
+	struct hostent* phe = gethostbyname(ac);
+
+	std::vector<char*> addrs;
+
+	for (int i = 0; phe->h_addr_list[i] != 0; i++)
+	{
+		struct in_addr addr;
+		memcpy(&addr, phe->h_addr_list[i], sizeof(struct in_addr));
+		addrs.push_back(inet_ntoa(addr));
+	}
+
+	return addrs[1];
+}
+
+void Server::count()
+{
+	uptimeSec++;
+	if(document->GetElementById("upTime") != nullptr)
+		document->GetElementById("upTime")->SetInnerRML("Uptime: " + GetElapsedTime(uptimeSec));
+}
+
+std::string Server::GetElapsedTime(long long seconds)
+{
+	std::string format_template = "{:02}:{:02}:{:02}:{:02}";
+	
+	long long days = seconds / 86400;
+	long long hours = (seconds % 86400) / 3600;
+	long long minutes = (seconds % 3600) / 60;
+	long long sec = seconds % 60;
+
+	std::string formated = std::vformat(format_template, std::make_format_args(days, hours, minutes, sec));
+
+	return formated;
+}
+
+void Server::StopCounter()
+{
+	isClockRunning = false;
+}
+
+bool Server::IsColockRunning()
+{
+	return isClockRunning;
+}
+
+bool Server::isNum(std::string str_num)
+{
+	for (int i = 0; i < str_num.size(); i++)
+	{
+		if (std::isdigit(str_num[i]))
+		{
+			continue;
+		}
+		else
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool Server::isValidPort(std::string port)
+{
+	if(!isNum(port))
+	{
+		return false;
+	}
+
+	int portVal = 0;
+
+	if (portVal > std::numeric_limits<unsigned short>::max() || portVal < 0)
+	{
+		return false;
+	}
+
+	return true;
 }

@@ -53,6 +53,9 @@ private:
 	bool runing = false;
 	void AddItem(int type, std::string name);
 	void GetItems(std::string ServerPath);
+	void RemoveItems();
+	bool isNum(std::string str);
+	bool isValidPort(std::string port);
 	Socket socket;
 	WSAPOLLFD masterFD;
 	WSAPOLLFD useFD;

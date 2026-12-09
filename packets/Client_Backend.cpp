@@ -332,6 +332,9 @@ void Client::CloseConnection(std::string reason)
 	document->GetElementById("servername")->SetInnerRML("Not connected");
 	document->GetElementById("ip")->SetInnerRML("IP: ");
 	document->GetElementById("port")->SetInnerRML("Port: ");
+	document->GetElementById("serverFilePath")->SetInnerRML("/");
+
+	RemoveItems();
 
 	console.log("Disconnected - " + reason);
 }
@@ -342,7 +345,7 @@ void Client::sendFile(std::filesystem::path path)
 	console.log("sending file...");
 
 	std::shared_ptr<Packet> request = std::make_shared<Packet>(packetType::PT_upload);
-	*request << std::string(path.filename().string());
+	*request << std::string(serverPath + "/" + path.filename().string());
 
 	connection.pm_outgoing.Append(request);
 
@@ -453,7 +456,7 @@ bool Client::WindowInit()
 	constructor.Bind("ip", &ip);
 	constructor.Bind("port", &portString);
 
-	document = context->LoadDocument("clientUI/document.rml");
+	document = context->LoadDocument(/*"clientUI/document.rml"*/"../Output/clientUI/document.rml");
 	if (!document)
 	{
 		Rml::Shutdown();
@@ -507,6 +510,7 @@ void Client::LoadEventListeners()
 		if (isConnected)
 		{
 			sendFile(filepath.string());
+			GetItems(serverPath);
 		}
 		else
 		{
@@ -539,14 +543,14 @@ void Client::LoadEventListeners()
 			struct sockaddr_in6 sa6;
 			if (inet_pton(AF_INET, ip.data(), &sa.sin_addr) == 1 || inet_pton(AF_INET6, ip.data(), &sa6.sin6_addr) == 1)
 			{
-				if (portString != "")
+				if (isValidPort(portString))
 				{
 					port = stous(portString);
 					connect(IPEndpoint(ip.data(), port));
 				}
 				else
 				{
-					console.log("Port is blank!");
+					console.log("Invalid Port!");
 				}
 			}
 			else
@@ -829,15 +833,64 @@ void Client::GetItems(std::string ServerPath)
 
 	select->SetSelection(0);
 
+	if (select->GetNumOptions() > 1)
+	{
+		for (int i = 1; i < select->GetNumOptions(); i++)
+		{
+			select->Remove(i);
+		}
+
+		select->Remove(1);
+	}
+
+	std::shared_ptr<Packet> getitems = std::make_shared<Packet>(packetType::PT_GetFiles);
+	*getitems << std::string(ServerPath);
+
+	connection.pm_outgoing.Append(getitems);
+}
+
+bool Client::isNum(std::string str_num)
+{
+	for (int i = 0; i < str_num.size(); i++)
+	{
+		if (std::isdigit(str_num[i]))
+		{
+			continue;
+		}
+		else
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool Client::isValidPort(std::string port)
+{
+	if (!isNum(port))
+	{
+		return false;
+	}
+
+	int portVal = 0;
+
+	if (portVal > std::numeric_limits<unsigned short>::max() || portVal < 0)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+void Client::RemoveItems()
+{
+	Rml::ElementFormControlSelect* select = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(document->GetElementById("fileexplorer"));
+
 	for (int i = 1; i < select->GetNumOptions(); i++)
 	{
 		select->Remove(i);
 	}
 
 	select->Remove(1);
-
-	std::shared_ptr<Packet> getitems = std::make_shared<Packet>(packetType::PT_GetFiles);
-	*getitems << std::string(ServerPath);
-
-	connection.pm_outgoing.Append(getitems);
 }
